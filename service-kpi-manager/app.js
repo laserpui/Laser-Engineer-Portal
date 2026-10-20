@@ -307,28 +307,40 @@ function exportPeriodSummary() {
     const monthlySummary = Array.from({ length: 12 }, (_, index) => {
       const monthValue = `${periodValue}-${String(index + 1).padStart(2, "0")}`;
       const monthScores = scores.filter((record) => record.assessmentDate?.startsWith(monthValue));
-      const monthNames = new Set(monthScores.map((record) => record.employeeName).filter(Boolean));
-      const monthAverage = monthScores.length
-        ? monthScores.reduce((sum, record) => sum + Number(record.score), 0) / monthScores.length
-        : null;
+      if (!monthScores.length) {
+        return [[formatMonth(monthValue), "ไม่มีข้อมูล", "", 0, "—", "ไม่มีข้อมูล"]];
+      }
 
-      return [
-        formatMonth(monthValue),
-        monthNames.size,
-        monthScores.length,
-        monthAverage === null ? "—" : monthAverage.toFixed(1),
-        monthAverage === null ? "ไม่มีข้อมูล" : ratingLabel(ratingFor(monthAverage))
-      ];
-    });
+      const people = new Map();
+      monthScores.forEach((record) => {
+        const employeeName = record.employeeName || "ไม่ระบุชื่อ";
+        if (!people.has(employeeName)) people.set(employeeName, []);
+        people.get(employeeName).push(record);
+      });
+
+      return [...people.entries()]
+        .sort(([nameA], [nameB]) => nameA.localeCompare(nameB, "th"))
+        .map(([employeeName, personScores]) => {
+          const personAverage = personScores.reduce((sum, record) => sum + Number(record.score), 0) / personScores.length;
+          const firstRecord = personScores[0];
+          return [
+            formatMonth(monthValue),
+            employeeName,
+            KPI[firstRecord.assessmentKind]?.role || firstRecord.role || "",
+            personScores.length,
+            personAverage.toFixed(1),
+            ratingLabel(ratingFor(personAverage))
+          ];
+        });
+    }).flat();
 
     lines = [
-      ["รายงานสรุปผลการประเมินฝ่ายบริการรายปี"],
+      ["รายงานสรุปผลการประเมินฝ่ายบริการรายปี แยกรายบุคคล"],
       ["ปี", periodLabel],
       ["จำนวนผู้ได้รับการประเมิน", names.size],
       ["จำนวนแบบประเมิน", scores.length],
-      ["คะแนนเฉลี่ยรวม", average],
       [],
-      ["เดือน", "จำนวนผู้ได้รับการประเมิน", "จำนวนแบบประเมิน", "คะแนนเฉลี่ย", "ระดับผลงาน"],
+      ["เดือน", "ผู้รับการประเมิน", "ตำแหน่ง", "จำนวนแบบประเมิน", "คะแนนเฉลี่ยรายบุคคล", "ระดับผลงาน"],
       ...monthlySummary
     ];
   } else {
