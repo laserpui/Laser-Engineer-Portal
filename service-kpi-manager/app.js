@@ -212,7 +212,7 @@ function setPeriod(period, load = true) {
   if (load) refreshDashboard();
 }
 
-function switchView(view) {
+function switchView(view, { scroll = true, refreshCalendar = true } = {}) {
   state.view = view;
   document.querySelectorAll(".view").forEach((element) => element.classList.toggle("active", element.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((element) => element.classList.toggle("active", element.dataset.view === view));
@@ -226,8 +226,8 @@ function switchView(view) {
   $("pageTitle").textContent = meta[0];
   $("pageSubtitle").textContent = meta[1];
   closeSidebar();
-  if (view === "calendar") loadCalendarRecords($("holidayMonth").value || currentMonth);
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (view === "calendar" && refreshCalendar) loadCalendarRecords($("holidayMonth").value || currentMonth);
+  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
   refreshIcons();
 }
 
@@ -302,23 +302,54 @@ function exportPeriodSummary() {
   const scores = scored(rows);
   const names = new Set(rows.map((record) => record.employeeName).filter(Boolean));
   const average = scores.length ? (scores.reduce((sum, record) => sum + Number(record.score), 0) / scores.length).toFixed(1) : "—";
-  const lines = [
-    ["รายงานสรุปผลการประเมินฝ่ายบริการ"],
-    [state.period === "year" ? "ปี" : "เดือน", periodLabel],
-    ["จำนวนผู้ได้รับการประเมิน", names.size],
-    ["จำนวนแบบประเมิน", scores.length],
-    ["คะแนนเฉลี่ยรวม", average],
-    [],
-    ["วันที่ประเมิน", "ผู้รับการประเมิน", "ตำแหน่ง", "คะแนน", "ระดับผลงาน", "หลักฐานและการติดตาม"],
-    ...rows.map((record) => [
-      formatDate(record.assessmentDate),
-      record.employeeName,
-      KPI[record.assessmentKind]?.role || record.role,
-      Number(record.score).toFixed(1),
-      ratingLabel(record.rating || ratingFor(Number(record.score))),
-      record.evidence || ""
-    ])
-  ];
+  let lines;
+  if (state.period === "year") {
+    const monthlySummary = Array.from({ length: 12 }, (_, index) => {
+      const monthValue = `${periodValue}-${String(index + 1).padStart(2, "0")}`;
+      const monthScores = scores.filter((record) => record.assessmentDate?.startsWith(monthValue));
+      const monthNames = new Set(monthScores.map((record) => record.employeeName).filter(Boolean));
+      const monthAverage = monthScores.length
+        ? monthScores.reduce((sum, record) => sum + Number(record.score), 0) / monthScores.length
+        : null;
+
+      return [
+        formatMonth(monthValue),
+        monthNames.size,
+        monthScores.length,
+        monthAverage === null ? "—" : monthAverage.toFixed(1),
+        monthAverage === null ? "ไม่มีข้อมูล" : ratingLabel(ratingFor(monthAverage))
+      ];
+    });
+
+    lines = [
+      ["รายงานสรุปผลการประเมินฝ่ายบริการรายปี"],
+      ["ปี", periodLabel],
+      ["จำนวนผู้ได้รับการประเมิน", names.size],
+      ["จำนวนแบบประเมิน", scores.length],
+      ["คะแนนเฉลี่ยรวม", average],
+      [],
+      ["เดือน", "จำนวนผู้ได้รับการประเมิน", "จำนวนแบบประเมิน", "คะแนนเฉลี่ย", "ระดับผลงาน"],
+      ...monthlySummary
+    ];
+  } else {
+    lines = [
+      ["รายงานสรุปผลการประเมินฝ่ายบริการ"],
+      ["เดือน", periodLabel],
+      ["จำนวนผู้ได้รับการประเมิน", names.size],
+      ["จำนวนแบบประเมิน", scores.length],
+      ["คะแนนเฉลี่ยรวม", average],
+      [],
+      ["วันที่ประเมิน", "ผู้รับการประเมิน", "ตำแหน่ง", "คะแนน", "ระดับผลงาน", "หลักฐานและการติดตาม"],
+      ...rows.map((record) => [
+        formatDate(record.assessmentDate),
+        record.employeeName,
+        KPI[record.assessmentKind]?.role || record.role,
+        Number(record.score).toFixed(1),
+        ratingLabel(record.rating || ratingFor(Number(record.score))),
+        record.evidence || ""
+      ])
+    ];
+  }
   const csv = `\ufeff${lines.map((line) => line.map(csvCell).join(",")).join("\r\n")}`;
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
@@ -557,7 +588,6 @@ async function submitEvaluation(event) {
     $("historyMonth").value = month;
     setPeriod("month", false);
     await loadRecords(month, false, "both");
-    switchView("dashboard");
   } catch (error) {
     showAlert(error.message, "error");
   } finally {
@@ -623,7 +653,6 @@ function updateDayStatusForm() {
   $("leaveTypeWrap").hidden = !isLeave;
   $("statusEmployee").required = isLeave;
   $("leaveType").required = isLeave;
-  $("statusTitle").placeholder = isLeave ? "เช่น ลาป่วยครึ่งวัน" : "เช่น วันจักรี";
   updateStatusEmployeeOptions();
 }
 
@@ -707,7 +736,8 @@ async function submitDayStatus(event) {
   if (type === "leave" && !employeeName) { showAlert("กรุณาบันทึกรายชื่อผู้จัดการและเลือกผู้ลา", "error"); return; }
   const existing = dayStatusRecords(state.calendarRecords).find((status) => status.record.assessmentDate === assessmentDate && status.type === type && (type !== "leave" || status.record.employeeName === employeeName));
   if (existing) { showAlert(type === "leave" ? "บุคคลนี้มีรายการลาในวันที่เลือกแล้ว" : "มีวันหยุดนักขัตฤกษ์ในวันที่เลือกแล้ว", "error"); return; }
-  const detail = { type, title: $("statusTitle").value.trim(), note: $("statusNote").value.trim(), leaveType: type === "leave" ? $("leaveType").value : "" };
+  const leaveType = type === "leave" ? $("leaveType").value : "";
+  const detail = { type, title: type === "leave" ? (LEAVE_LABELS[leaveType] || "วันลา") : "วันหยุดนักขัตฤกษ์", note: $("statusNote").value.trim(), leaveType };
   const button = $("saveDayStatus");
   button.disabled = true;
   button.innerHTML = '<span class="button-spinner"></span>กำลังบันทึก...';
@@ -719,6 +749,7 @@ async function submitDayStatus(event) {
     delete state.statusMonths[month];
     resetDayStatusForm();
     await loadCalendarRecords(month);
+    switchView("calendar", { scroll: false, refreshCalendar: false });
     showAlert(type === "leave" ? "บันทึกวันลาแล้ว" : "บันทึกวันหยุดนักขัตฤกษ์แล้ว");
     checkEvaluationDayStatus();
   } catch (error) { showAlert(error.message, "error"); }
