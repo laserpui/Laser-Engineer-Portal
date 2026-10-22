@@ -1393,7 +1393,7 @@
                             <button onclick="ARServiceModule.exportCsv()" class="py-2 px-3 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-md shadow-emerald-500/10 hover:-translate-y-0.5 transition-all flex items-center gap-1"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export</button>
                             
                             <!-- Admin view tab switcher -->
-                            <button id="debtor-tab-admin-form-btn" onclick="ARServiceModule.switchDebtorSubTab('form')" class="admin-only hidden py-2 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs shadow-md hover:-translate-y-0.5 transition-all flex items-center gap-1"><i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> บันทึกใหม่</button>
+                            <button id="debtor-tab-admin-form-btn" onclick="ARServiceModule.openNewForm()" class="admin-only hidden py-2 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs shadow-md hover:-translate-y-0.5 transition-all flex items-center gap-1"><i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> บันทึกใหม่</button>
                             <button id="debtor-tab-list-btn" onclick="ARServiceModule.switchDebtorSubTab('list')" class="hidden py-2 px-3 rounded-xl bg-slate-600 text-white font-bold text-xs shadow-md hover:-translate-y-0.5 transition-all flex items-center gap-1"><i data-lucide="table" class="w-3.5 h-3.5"></i> ตารางข้อมูล</button>
                         </div>
                     </div>
@@ -1471,7 +1471,14 @@
 
                         <!-- Form Card -->
                         <div class="glass-panel rounded-3xl p-6 sm:p-8 space-y-6">
-                            <h3 class="font-extrabold text-lg flex items-center gap-2 text-slate-800"><i data-lucide="plus-circle" class="text-indigo-500"></i> กรอกข้อมูลรายการลูกหนี้ใหม่</h3>
+                            <div id="debtor-edit-banner" class="hidden rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-amber-900 flex items-start gap-3">
+                                <i data-lucide="pencil" class="w-5 h-5 mt-0.5 shrink-0"></i>
+                                <div>
+                                    <div class="font-extrabold text-sm">กำลังแก้ไขข้อมูลเดิม</div>
+                                    <div id="debtor-edit-banner-text" class="text-xs mt-0.5"></div>
+                                </div>
+                            </div>
+                            <h3 id="debtor-form-title" class="font-extrabold text-lg flex items-center gap-2 text-slate-800"><i data-lucide="plus-circle" class="text-indigo-500"></i> กรอกข้อมูลรายการลูกหนี้ใหม่</h3>
                             
                             <form id="debtor-form" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div class="space-y-1">
@@ -1516,9 +1523,13 @@
                                     <label class="text-xs font-bold text-slate-500">รายการสินค้า / รายละเอียด <span class="text-rose-500">*</span></label>
                                     <input type="text" id="debtor-form-product" placeholder="รายละเอียดอะไหล่ / บริการ / อื่นๆ" class="input-glass w-full px-4 py-2.5 text-sm" required>
                                 </div>
+                                <div class="space-y-1 sm:col-span-2">
+                                    <label class="text-xs font-bold text-slate-500">จำนวนเงิน (บาท) <span class="text-rose-500">*</span></label>
+                                    <input type="number" id="debtor-form-amount" min="0" step="0.01" inputmode="decimal" placeholder="0.00" class="input-glass w-full px-4 py-2.5 text-sm font-en" required>
+                                </div>
                                 
                                 <div class="sm:col-span-2 flex gap-3 pt-4 justify-end">
-                                    <button type="button" onclick="ARServiceModule.clearForm()" class="py-2.5 px-6 rounded-2xl font-bold text-sm bg-white/40 text-slate-600 border border-white/60 hover:bg-white/60 transition-all">ล้างฟอร์ม</button>
+                                    <button type="button" id="debtor-form-clear" onclick="ARServiceModule.clearForm()" class="py-2.5 px-6 rounded-2xl font-bold text-sm bg-white/40 text-slate-600 border border-white/60 hover:bg-white/60 transition-all">ล้างฟอร์ม</button>
                                     <button type="submit" id="debtor-form-submit" class="py-2.5 px-10 rounded-2xl font-bold text-sm bg-blue-600 text-white shadow-lg shadow-blue-500/20 hover:-translate-y-0.5 transition-all flex items-center gap-1.5"><i data-lucide="send" class="w-4 h-4"></i> บันทึกข้อมูล</button>
                                 </div>
                             </form>
@@ -3432,10 +3443,18 @@
             defaultHeaderOrder: [],
             currentHeaderOrder: [],
             currentDisplayedData: [],
+            editingRecord: null,
             
             dateColIndex: 0,
+            invoiceColIndex: -1,
+            resp1ColIndex: -1,
+            resp2ColIndex: -1,
+            jobColIndex: -1,
             customerColIndex: -1,
             machineColIndex: -1,
+            serialColIndex: -1,
+            productColIndex: -1,
+            amountColIndex: -1,
             statusColIndex: -1,
             noteColIndex: -1,
 
@@ -3584,21 +3603,50 @@
                     return;
                 }
 
-                // Auto detect column indices
-                this.dateColIndex = 0;
+                // Auto detect column indices so the portal remains compatible with
+                // both the original sheet and the newer sheet that includes amount.
+                this.dateColIndex = -1;
+                this.invoiceColIndex = -1;
+                this.resp1ColIndex = -1;
+                this.resp2ColIndex = -1;
+                this.jobColIndex = -1;
                 this.customerColIndex = -1;
                 this.machineColIndex = -1;
+                this.serialColIndex = -1;
+                this.productColIndex = -1;
+                this.amountColIndex = -1;
                 this.statusColIndex = -1;
                 this.noteColIndex = -1;
 
                 for (let i = 0; i < this.headers.length; i++) {
                     const h = (this.headers[i] || '').toLowerCase();
                     if (h.includes('วัน') || h.includes('date')) this.dateColIndex = i;
+                    if (h.includes('invoice') || h.includes('ใบแจ้งหนี้')) this.invoiceColIndex = i;
+                    if ((h.includes('รับผิดชอบ') || h.includes('responsible')) && (h.includes('1') || h.includes('หนึ่ง'))) this.resp1ColIndex = i;
+                    if ((h.includes('รับผิดชอบ') || h.includes('responsible')) && (h.includes('2') || h.includes('สอง'))) this.resp2ColIndex = i;
+                    if (h.includes('เลขงาน') || h.includes('job')) this.jobColIndex = i;
                     if (h.includes('ลูกค้า') || h.includes('customer')) this.customerColIndex = i;
                     if (h.includes('เครื่อง') || h.includes('machine')) this.machineColIndex = i;
+                    if (h.includes('ซีเรียล') || h.includes('serial') || h === 'sn') this.serialColIndex = i;
+                    if (h.includes('รายการสินค้า') || h.includes('รายละเอียด') || h.includes('product')) this.productColIndex = i;
+                    if (h.includes('จำนวนเงิน') || h.includes('ยอดเงิน') || h.includes('amount')) this.amountColIndex = i;
                     if (h.includes('สถานะ') || h.includes('status')) this.statusColIndex = i;
                     if (h.includes('หมายเหตุ') || h.includes('note') || h.includes('remark')) this.noteColIndex = i;
                 }
+
+                // Legacy fallback: Timestamp, Date, Invoice, Resp1, Resp2, Job,
+                // Customer, Machine, Serial, Product, Status, Note, Amount.
+                const hasTimestamp = this.headers.some(h => /ประทับเวลา|timestamp/i.test(h || ''));
+                const base = hasTimestamp ? 1 : 0;
+                if (this.dateColIndex < 0) this.dateColIndex = base;
+                if (this.invoiceColIndex < 0) this.invoiceColIndex = base + 1;
+                if (this.resp1ColIndex < 0) this.resp1ColIndex = base + 2;
+                if (this.resp2ColIndex < 0) this.resp2ColIndex = base + 3;
+                if (this.jobColIndex < 0) this.jobColIndex = base + 4;
+                if (this.customerColIndex < 0) this.customerColIndex = base + 5;
+                if (this.machineColIndex < 0) this.machineColIndex = base + 6;
+                if (this.serialColIndex < 0) this.serialColIndex = base + 7;
+                if (this.productColIndex < 0) this.productColIndex = base + 8;
 
                 // Hide timestamp/meta fields
                 this.defaultHeaderOrder = this.headers.map((_, i) => i)
@@ -3608,6 +3656,13 @@
                             && !h.includes('สถานะ') && !h.includes('status')
                             && !h.includes('หมายเหตุ') && !h.includes('note') && !h.includes('remark');
                     });
+
+                // Dashboard requirement: amount must be immediately after product.
+                if (this.amountColIndex >= 0 && this.productColIndex >= 0) {
+                    this.defaultHeaderOrder = this.defaultHeaderOrder.filter(i => i !== this.amountColIndex);
+                    const productPosition = this.defaultHeaderOrder.indexOf(this.productColIndex);
+                    this.defaultHeaderOrder.splice(productPosition + 1, 0, this.amountColIndex);
+                }
                 this.currentHeaderOrder = [...this.defaultHeaderOrder];
 
                 document.getElementById('debtor-search').disabled = false;
@@ -3697,8 +3752,15 @@
             },
 
             formatCell(str, colIdx) {
-                if (!str) return '<span class="text-slate-300 font-light">—</span>';
+                if (str === '' || str === null || str === undefined) return '<span class="text-slate-300 font-light">—</span>';
                 const s = str.toString().trim();
+
+                if (colIdx === this.amountColIndex) {
+                    const amount = Number(s.replace(/,/g, ''));
+                    if (!Number.isNaN(amount)) {
+                        return `<span class="font-en font-extrabold text-emerald-700 whitespace-nowrap">${new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB', minimumFractionDigits: 2 }).format(amount)}</span>`;
+                    }
+                }
 
                 const driveRx = /https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=)([-\w]+)/;
                 const driveMatch = s.match(driveRx);
@@ -3773,10 +3835,11 @@
                         // Note input
                         tbHtml += `<td class="px-4 py-3"><input type="text" class="note-input-element border border-slate-300 px-3 py-1 rounded-xl text-xs font-semibold w-[150px] outline-none focus:border-blue-500" data-sr="${sr}" value="${curNote.replace(/"/g, '&quot;')}" placeholder="หมายเหตุ..."></td>`;
 
-                        // Actions: Save & Delete
+                        // Actions: edit the complete record, save status/note, or delete.
                         tbHtml += `
                             <td class="px-4 py-3 text-center sticky right-0 bg-white/60 backdrop-blur-md border-l border-slate-200/50 shadow-[-6px_0_12px_-3px_rgba(0,0,0,0.04)]">
                                 <div class="flex gap-2 justify-center">
+                                    <button onclick="ARServiceModule.beginEdit(${sr})" class="p-1.5 rounded-lg border border-amber-200 bg-white/80 hover:bg-amber-500 hover:text-white transition-all text-amber-600 shadow-sm" title="แก้ไขข้อมูลรายการนี้"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                                     <button onclick="ARServiceModule.saveInline(${sr}, this)" class="p-1.5 rounded-lg border border-indigo-200 bg-white/80 hover:bg-blue-600 hover:text-white transition-all text-blue-600 shadow-sm" title="บันทึกรายการ"><i data-lucide="save" class="w-3.5 h-3.5"></i></button>
                                     <button onclick="ARServiceModule.deleteRow(${sr}, this)" class="p-1.5 rounded-lg border border-rose-200 bg-white/80 hover:bg-rose-600 hover:text-white transition-all text-rose-600 shadow-sm" title="ลบรายการนี้"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                                 </div>
@@ -3921,8 +3984,10 @@
             },
 
             async deleteRow(sheetRow, btn) {
-                const tr = btn.closest('tr');
-                const customer = tr.querySelector('td:nth-child(6)').textContent; // customer column is usually 6th in standard view
+                const item = this.currentDisplayedData.find(entry => entry.sheetRow === sheetRow);
+                const customer = item && this.customerColIndex >= 0
+                    ? (item.row[this.customerColIndex] || '').toString().trim()
+                    : `แถวที่ ${sheetRow}`;
                 
                 const result = await Swal.fire({
                     title: 'ยืนยันการลบรายการลูกหนี้?',
@@ -3961,6 +4026,104 @@
                 }
             },
 
+            cellValue(row, index) {
+                if (!row || index < 0) return '';
+                const value = row[index];
+                return value === null || value === undefined ? '' : value.toString().trim();
+            },
+
+            toDateInputValue(value) {
+                const timestamp = ProductInfoModule.parseThaiDate(value);
+                if (!timestamp) return '';
+                const date = new Date(timestamp);
+                return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            },
+
+            amountInputValue(value) {
+                const cleaned = String(value || '').replace(/[^0-9.-]/g, '');
+                if (cleaned === '') return '';
+                const amount = Number(cleaned);
+                return Number.isFinite(amount) ? amount.toString() : '';
+            },
+
+            setSelectValue(selectId, value) {
+                const select = document.getElementById(selectId);
+                const normalized = value || '';
+                if (normalized && !Array.from(select.options).some(option => option.value === normalized)) {
+                    const option = new Option(normalized, normalized);
+                    option.dataset.debtorEditOption = 'true';
+                    select.add(option);
+                }
+                select.value = normalized;
+            },
+
+            beginEdit(sheetRow) {
+                if (!App.isAdmin) return;
+                const item = this.currentDisplayedData.find(entry => entry.sheetRow === sheetRow);
+                if (!item) {
+                    App.showToast('ไม่พบข้อมูลรายการที่ต้องการแก้ไข กรุณารีเฟรชอีกครั้ง', 'error');
+                    return;
+                }
+
+                const row = item.row;
+                this.editingRecord = { sheetRow: item.sheetRow, original: [...row] };
+                document.querySelectorAll('option[data-debtor-edit-option="true"]').forEach(option => option.remove());
+                document.getElementById('debtor-form-date').value = this.toDateInputValue(this.cellValue(row, this.dateColIndex));
+                document.getElementById('debtor-form-invoice').value = this.cellValue(row, this.invoiceColIndex);
+                this.setSelectValue('debtor-form-resp1', this.cellValue(row, this.resp1ColIndex));
+                this.setSelectValue('debtor-form-resp2', this.cellValue(row, this.resp2ColIndex));
+                document.getElementById('debtor-form-job').value = this.cellValue(row, this.jobColIndex);
+                document.getElementById('debtor-form-customer').value = this.cellValue(row, this.customerColIndex);
+                this.setSelectValue('debtor-form-machine', this.cellValue(row, this.machineColIndex));
+                document.getElementById('debtor-form-serial').value = this.cellValue(row, this.serialColIndex);
+                document.getElementById('debtor-form-product').value = this.cellValue(row, this.productColIndex);
+                document.getElementById('debtor-form-amount').value = this.amountColIndex >= 0
+                    ? this.amountInputValue(this.cellValue(row, this.amountColIndex))
+                    : '';
+
+                document.getElementById('debtor-edit-banner').classList.remove('hidden');
+                document.getElementById('debtor-edit-banner-text').textContent = `แถวที่ ${item.sheetRow} • Invoice ${this.cellValue(row, this.invoiceColIndex) || '—'} • ${this.cellValue(row, this.customerColIndex) || '—'}`;
+                document.getElementById('debtor-form-title').innerHTML = '<i data-lucide="pencil-line" class="text-amber-500"></i> แก้ไขข้อมูลรายการลูกหนี้';
+                document.getElementById('debtor-form-submit').innerHTML = '<i data-lucide="save" class="w-4 h-4"></i> บันทึกการแก้ไข';
+                document.getElementById('debtor-form-clear').textContent = 'ยกเลิกการแก้ไข';
+                this.switchDebtorSubTab('form');
+                lucide.createIcons();
+                document.getElementById('debtor-subtab-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            },
+
+            resetFormFields() {
+                document.querySelectorAll('option[data-debtor-edit-option="true"]').forEach(option => option.remove());
+                document.getElementById('debtor-form').reset();
+                document.getElementById('debtor-form-date').value = new Date().toISOString().split('T')[0];
+            },
+
+            leaveEditMode() {
+                this.editingRecord = null;
+                this.resetFormFields();
+                document.getElementById('debtor-edit-banner').classList.add('hidden');
+                document.getElementById('debtor-form-title').innerHTML = '<i data-lucide="plus-circle" class="text-indigo-500"></i> กรอกข้อมูลรายการลูกหนี้ใหม่';
+                document.getElementById('debtor-form-submit').innerHTML = '<i data-lucide="send" class="w-4 h-4"></i> บันทึกข้อมูล';
+                document.getElementById('debtor-form-clear').textContent = 'ล้างฟอร์ม';
+                lucide.createIcons();
+            },
+
+            async openNewForm() {
+                if (this.editingRecord) {
+                    const result = await Swal.fire({
+                        title: 'ยกเลิกการแก้ไข?',
+                        text: 'ข้อมูลเดิมจะไม่ถูกเปลี่ยนแปลง',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'ยกเลิกการแก้ไข',
+                        cancelButtonText: 'กลับไปตรวจสอบ',
+                        confirmButtonColor: '#f59e0b'
+                    });
+                    if (!result.isConfirmed) return;
+                    this.leaveEditMode();
+                }
+                this.switchDebtorSubTab('form');
+            },
+
             async handleFormSubmit(e) {
                 e.preventDefault();
 
@@ -3973,14 +4136,18 @@
                 const mach = document.getElementById('debtor-form-machine').value;
                 const sn = document.getElementById('debtor-form-serial').value.trim();
                 const prod = document.getElementById('debtor-form-product').value.trim();
+                const amount = document.getElementById('debtor-form-amount').value;
+                const edit = this.editingRecord;
 
                 const [yr, mo, dy] = dateVal.split('-');
                 const formattedDate = `${dy}/${mo}/${yr}`;
+                const formattedAmount = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB', minimumFractionDigits: 2 }).format(Number(amount));
 
                 const result = await Swal.fire({
-                    title: 'ยืนยันการบันทึกรายการใหม่?',
+                    title: edit ? 'ยืนยันการแก้ไขข้อมูล?' : 'ยืนยันการบันทึกรายการใหม่?',
                     html: `
                         <div style="text-align:left; font-size:0.85rem; line-height:1.8;" class="space-y-1">
+                            ${edit ? `<div style="background:#fff7ed;border:2px solid #fbbf24;border-radius:10px;padding:.6rem .8rem;margin-bottom:.6rem;color:#92400e;font-weight:700">⚠️ ข้อมูลเดิมในแถวที่ ${edit.sheetRow} จะถูกเขียนทับ</div>` : ''}
                             <div>📅 <b>วันที่:</b> ${formattedDate}</div>
                             <div>📄 <b>Invoice:</b> ${inv}</div>
                             <div>👤 <b>ผู้รับผิดชอบ:</b> ${r1} ${r2 ? '/ ' + r2 : ''}</div>
@@ -3989,68 +4156,90 @@
                             <div>🔧 <b>เครื่อง:</b> ${mach}</div>
                             <div>🔢 <b>SN:</b> ${sn}</div>
                             <div>📦 <b>สินค้า:</b> ${prod}</div>
+                            <div>💵 <b>จำนวนเงิน:</b> ${formattedAmount}</div>
                         </div>
                     `,
-                    icon: 'question',
+                    icon: edit ? 'warning' : 'question',
                     showCancelButton: true,
-                    confirmButtonText: 'บันทึก',
+                    confirmButtonText: edit ? 'บันทึกการแก้ไข' : 'บันทึก',
                     cancelButtonText: 'ยกเลิก',
-                    confirmButtonColor: '#2563eb'
+                    confirmButtonColor: edit ? '#f59e0b' : '#2563eb'
                 });
 
-                if (result.isConfirmed) {
-                    Swal.fire({
-                        title: 'กำลังส่งข้อมูล...',
-                        allowOutsideClick: false,
-                        didOpen: () => {
-                            Swal.showLoading();
-                        }
-                    });
+                if (!result.isConfirmed) return;
 
-                    try {
-                        const res = await this.callAppsScript({
-                            action: 'add',
-                            date: formattedDate,
-                            invoice: inv,
-                            resp1: r1,
-                            resp2: r2,
-                            jobNo: job,
-                            customer: cust,
-                            machine: mach,
-                            serial: sn,
-                            product: prod,
-                            status: 'ค้างชำระ',
-                            note: ''
-                        });
+                Swal.fire({
+                    title: edit ? 'กำลังแก้ไขข้อมูล...' : 'กำลังส่งข้อมูล...',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
 
-                        if (res && res.status === 'ok') {
-                            Swal.fire({
-                                icon: 'success',
-                                title: 'บันทึกสำเร็จ!',
-                                text: 'บันทึกข้อมูลลูกหนี้ลงชีตเรียบร้อย',
-                                timer: 2000,
-                                showConfirmButton: false
-                            });
-                            document.getElementById('debtor-form').reset();
-                            document.getElementById('debtor-form-date').value = new Date().toISOString().split('T')[0];
-                            this.switchDebtorSubTab('list');
-                            this.loadData();
-                        } else {
-                            throw new Error(res ? res.message : 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
-                        }
-                    } catch(err) {
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'บันทึกไม่สำเร็จ',
-                            text: err.message
-                        });
+                try {
+                    const params = {
+                        action: edit ? 'edit' : 'add',
+                        date: formattedDate,
+                        invoice: inv,
+                        resp1: r1,
+                        resp2: r2,
+                        jobNo: job,
+                        customer: cust,
+                        machine: mach,
+                        serial: sn,
+                        product: prod,
+                        amount: amount,
+                        status: 'ค้างชำระ',
+                        note: ''
+                    };
+                    if (edit) {
+                        params.row = edit.sheetRow;
+                        params.originalInvoice = this.cellValue(edit.original, this.invoiceColIndex);
+                        params.originalJobNo = this.cellValue(edit.original, this.jobColIndex);
+                        params.originalSerial = this.cellValue(edit.original, this.serialColIndex);
                     }
+
+                    const res = await this.callAppsScript(params);
+                    if (!res || res.status !== 'ok') throw new Error(res ? res.message : 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+
+                    await Swal.fire({
+                        icon: 'success',
+                        title: edit ? 'แก้ไขข้อมูลสำเร็จ!' : 'บันทึกสำเร็จ!',
+                        text: edit ? 'ข้อมูลเดิมถูกอัปเดตใน Google Sheets แล้ว' : 'บันทึกข้อมูลลูกหนี้ลงชีตเรียบร้อย',
+                        timer: 2000,
+                        showConfirmButton: false
+                    });
+                    this.leaveEditMode();
+                    this.switchDebtorSubTab('list');
+                    this.loadData();
+                } catch(err) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: edit ? 'แก้ไขไม่สำเร็จ' : 'บันทึกไม่สำเร็จ',
+                        text: err.message
+                    });
                 }
             },
 
-            clearForm() {
-                document.getElementById('debtor-form').reset();
-                document.getElementById('debtor-form-date').value = new Date().toISOString().split('T')[0];
+            async clearForm() {
+                const isEditing = this.editingRecord !== null;
+                const result = await Swal.fire({
+                    title: isEditing ? 'ยกเลิกการแก้ไข?' : 'ล้างฟอร์มทั้งหมด?',
+                    text: isEditing ? 'ข้อมูลเดิมจะไม่ถูกเปลี่ยนแปลง' : '',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: isEditing ? 'ยกเลิกการแก้ไข' : 'ล้างเลย',
+                    cancelButtonText: 'กลับไปตรวจสอบ',
+                    confirmButtonColor: isEditing ? '#f59e0b' : '#ef4444'
+                });
+                if (!result.isConfirmed) return;
+
+                if (isEditing) {
+                    this.leaveEditMode();
+                    this.switchDebtorSubTab('list');
+                    App.showToast('ยกเลิกการแก้ไขแล้ว ข้อมูลเดิมไม่เปลี่ยนแปลง');
+                } else {
+                    this.resetFormFields();
+                    App.showToast('ล้างฟอร์มแล้ว');
+                }
             },
 
             setupDragScroll() {
