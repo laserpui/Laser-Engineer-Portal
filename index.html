@@ -1953,7 +1953,15 @@
 
                             <!-- History logs of Trips -->
                             <div class="glass-panel rounded-3xl p-6 space-y-4">
-                                <h3 class="font-extrabold text-base flex items-center gap-2 text-slate-800"><i data-lucide="history" class="text-blue-500"></i> ประวัติการออกทริปเดินทาง (10 รายการล่าสุด)</h3>
+                                <h3 class="font-extrabold text-base flex items-center gap-2 text-slate-800"><i data-lucide="history" class="text-blue-500"></i> ประวัติการออกทริปเดินทาง</h3>
+                                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <label for="tripqueue-history-search" class="relative flex-1">
+                                        <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"></i>
+                                        <input id="tripqueue-history-search" type="search" autocomplete="off" placeholder="ค้นหาวันที่ วิศวกร หรือรายละเอียด/ปลายทาง" aria-label="ค้นหาประวัติการออกทริปทั้งหมด" class="input-glass w-full pl-10 pr-4 py-2 text-sm">
+                                    </label>
+                                    <button id="tripqueue-history-toggle" type="button" class="px-3 py-2 rounded-xl bg-white/40 border border-white/60 hover:bg-white/70 text-xs font-bold text-blue-700 whitespace-nowrap">ดูประวัติทั้งหมด</button>
+                                </div>
+                                <p id="tripqueue-history-status" class="text-xs text-slate-500" role="status" aria-live="polite"></p>
                                 
                                 <div class="glass-panel rounded-2xl overflow-hidden flex flex-col min-h-[160px]">
                                     <!-- Table -->
@@ -5193,6 +5201,7 @@
             sheetsUrl: 'https://script.google.com/macros/s/AKfycbwY2VH_MmqBs00oAjWxaL0LetIM5gULS1KFnxKdvurWWAgWcGM2xpTFTp4XRdGU9UftXw/exec',
             queue: [],
             trips: [],
+            historyExpanded: false,
 
             init() {
                 // Populate employee options
@@ -5208,6 +5217,11 @@
 
                 // Form submit
                 document.getElementById('tripqueue-form').addEventListener('submit', (e) => this.handleFormSubmit(e));
+                document.getElementById('tripqueue-history-search').addEventListener('input', () => this.renderTripsTable());
+                document.getElementById('tripqueue-history-toggle').addEventListener('click', () => {
+                    this.historyExpanded = !this.historyExpanded;
+                    this.renderTripsTable();
+                });
 
                 this.loadData();
             },
@@ -5529,16 +5543,42 @@
 
             renderTripsTable() {
                 const tbody = document.getElementById('tripqueue-table-body');
+                const query = document.getElementById('tripqueue-history-search').value.trim().toLocaleLowerCase('th');
+                const status = document.getElementById('tripqueue-history-status');
+                const toggle = document.getElementById('tripqueue-history-toggle');
                 tbody.innerHTML = '';
 
+                toggle.textContent = this.historyExpanded ? 'แสดง 10 รายการล่าสุด' : 'ดูประวัติทั้งหมด';
+                toggle.classList.toggle('hidden', Boolean(query) || (this.trips.length <= 10 && !this.historyExpanded));
+
                 if (this.trips.length === 0) {
+                    status.textContent = 'ยังไม่มีข้อมูลประวัติ';
                     tbody.innerHTML = '<tr><td colspan="5" class="py-12 text-center text-xs text-slate-400">ยังไม่มีบันทึกประวัติการออกเดินทาง</td></tr>';
                     return;
                 }
 
-                // Show 10 items
-                const sliceTrips = this.trips.slice(0, 10);
-                tbody.innerHTML = sliceTrips.map((t, index) => {
+                const matchingTrips = this.trips.map((trip, index) => ({ trip, index })).filter(({ trip }) => {
+                    if (!query) return true;
+                    const start = this.toDateInputValue(trip.startDate);
+                    const end = this.toDateInputValue(trip.endDate);
+                    const searchable = [
+                        this.formatThaiDateRange(trip.startDate, trip.endDate),
+                        start, end,
+                        start.slice(0, 7), end.slice(0, 7),
+                        trip.employeeName, trip.details
+                    ].join(' ').toLocaleLowerCase('th');
+                    return searchable.includes(query);
+                });
+                const visibleTrips = query || this.historyExpanded ? matchingTrips : matchingTrips.slice(0, 10);
+                status.textContent = query
+                    ? `พบ ${matchingTrips.length.toLocaleString('th-TH')} รายการจากประวัติทั้งหมด ${this.trips.length.toLocaleString('th-TH')} รายการ`
+                    : `แสดง ${visibleTrips.length.toLocaleString('th-TH')} จาก ${this.trips.length.toLocaleString('th-TH')} รายการ`;
+                if (visibleTrips.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="py-12 text-center text-xs text-slate-400">ไม่พบประวัติที่ตรงกับคำค้นหา</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = visibleTrips.map(({ trip: t, index }) => {
                     const start = new Date(t.startDate);
                     const end = new Date(t.endDate);
                     const diffDays = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24)) + 1;
@@ -5563,7 +5603,7 @@
             },
 
             async openEditTrip(index) {
-                const trip = this.trips.slice(0, 10)[index];
+                const trip = this.trips[index];
                 if (!trip) return;
 
                 const employees = [...new Set([...this.queue, trip.employeeName, ...App.employees].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
