@@ -290,18 +290,64 @@ function csvCell(value) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+function summarizePersonCriteria(records) {
+  const people = new Map();
+  for (const record of records) {
+    const name = record.employeeName || "ไม่ระบุชื่อ";
+    const kind = record.assessmentKind;
+    if (!Object.hasOwn(KPI, kind)) continue;
+
+    const key = JSON.stringify([name, kind]);
+    if (!people.has(key)) {
+      const template = KPI[kind];
+      people.set(key, {
+        name,
+        role: template.role,
+        criteria: template.criteria.map(([id, title, weight]) => ({ id, title, weight, sum: 0, count: 0 }))
+      });
+    }
+
+    for (const criterion of people.get(key).criteria) {
+      const score = Number(record.scores?.[criterion.id]);
+      if (Number.isInteger(score) && score >= 1 && score <= 5) {
+        criterion.sum += score;
+        criterion.count += 1;
+      }
+    }
+  }
+
+  return [...people.values()]
+    .sort((a, b) => a.name.localeCompare(b.name, "th") || a.role.localeCompare(b.role, "th"))
+    .flatMap(({ name, role, criteria }) => criteria.map(({ title, weight, sum, count }) => {
+      const average = count ? sum / count : null;
+      return [
+        name, role, title, weight, count,
+        average === null ? "" : average.toFixed(2),
+        average === null ? "" : (average / 5 * weight).toFixed(2)
+      ];
+    }));
+}
+
 function exportPeriodSummary() {
-  const rows = visibleRecords();
+  const periodValue = state.period === "year" ? $("dashboardYear").value : $("dashboardMonth").value;
+  const datePrefix = `${periodValue}-`;
+  const rows = visibleRecords().filter((record) => record.assessmentDate?.startsWith(datePrefix));
   if (!rows.length) {
     showAlert(`ยังไม่มีข้อมูลสำหรับส่งออกใน${state.period === "year" ? "ปี" : "เดือน"}ที่เลือก`, "error");
     return;
   }
 
-  const periodValue = state.period === "year" ? $("dashboardYear").value : $("dashboardMonth").value;
   const periodLabel = state.period === "year" ? `ค.ศ. ${periodValue}` : formatMonth(periodValue);
   const scores = scored(rows);
   const names = new Set(rows.map((record) => record.employeeName).filter(Boolean));
   const average = scores.length ? (scores.reduce((sum, record) => sum + Number(record.score), 0) / scores.length).toFixed(1) : "—";
+  const criteriaRows = summarizePersonCriteria(rows);
+  const criteriaSection = [
+    ["สรุปเกณฑ์การประเมินรายบุคคล"],
+    ["ผู้รับการประเมิน", "ตำแหน่ง", "เกณฑ์การประเมิน", "น้ำหนัก (%)", "จำนวนครั้งที่มีคะแนน", "คะแนนเฉลี่ย (เต็ม 5)", "คะแนนเฉลี่ยถ่วงน้ำหนัก"],
+    ...(criteriaRows.length ? criteriaRows : [["ไม่มีข้อมูลเกณฑ์การประเมินในช่วงที่เลือก"]]),
+    []
+  ];
   let lines;
   if (state.period === "year") {
     const monthlySummary = Array.from({ length: 12 }, (_, index) => {
@@ -340,6 +386,7 @@ function exportPeriodSummary() {
       ["จำนวนผู้ได้รับการประเมิน", names.size],
       ["จำนวนแบบประเมิน", scores.length],
       [],
+      ...criteriaSection,
       ["เดือน", "ผู้รับการประเมิน", "ตำแหน่ง", "จำนวนแบบประเมิน", "คะแนนเฉลี่ยรายบุคคล", "ระดับผลงาน"],
       ...monthlySummary
     ];
@@ -351,6 +398,7 @@ function exportPeriodSummary() {
       ["จำนวนแบบประเมิน", scores.length],
       ["คะแนนเฉลี่ยรวม", average],
       [],
+      ...criteriaSection,
       ["วันที่ประเมิน", "ผู้รับการประเมิน", "ตำแหน่ง", "คะแนน", "ระดับผลงาน", "หลักฐานและการติดตาม"],
       ...rows.map((record) => [
         formatDate(record.assessmentDate),
